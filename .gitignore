@@ -1,0 +1,15 @@
+# Built artifacts
+build/
+app/build/
+.gradle/
+.kotlin/
+
+# Local configuration files
+local.properties
+.DS_Store
+
+# Android Studio / IntelliJ files
+.idea/
+*.iml
+.cxx/
+
