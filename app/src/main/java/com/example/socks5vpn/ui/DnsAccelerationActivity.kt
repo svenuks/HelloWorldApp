@@ -39,7 +39,8 @@ class DnsAccelerationActivity : AppCompatActivity() {
                 DnsProcessor.getHotEntries(File(filesDir, "dns_hot_stats.tsv"))
             }
             adapter.submit(entries)
-            findViewById<TextView>(R.id.tv_dns_acceleration_count).text = "${entries.size} 项"
+            findViewById<TextView>(R.id.tv_dns_acceleration_count).text =
+                getString(R.string.item_count, entries.size)
             findViewById<TextView>(R.id.tv_dns_acceleration_empty).visibility =
                 if (entries.isEmpty()) View.VISIBLE else View.GONE
         }
@@ -65,7 +66,8 @@ private class DnsHotListAdapter : RecyclerView.Adapter<DnsHotListAdapter.ViewHol
         val entry = entries[position]
         holder.domain.text = entry.domain
         holder.type.text = queryTypeLabel(entry.qType)
-        holder.hits.text = "命中 ${numberFormat.format(entry.hitCount)} 次"
+        holder.hits.text =
+            holder.itemView.context.getString(R.string.dns_accel_hits, numberFormat.format(entry.hitCount))
     }
 
     override fun getItemCount(): Int = entries.size

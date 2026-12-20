@@ -34,13 +34,16 @@ class HysteriaService : Service() {
         // 暴露给 VPN 服务使用
         @Volatile private var hysteriaProcess: Process? = null
         @Volatile private var ssLocalProcess: Process? = null
+        @Volatile var usingNativeSocks5 = false
+            private set
         private val brutalRtt = Regex("""\brtt=(\d+)\)""")
         @Volatile private var lineRttMs: Long? = null
 
         fun currentLineRttMs(): Long? = if (isProcessAlive()) lineRttMs else null
 
         fun isProcessAlive(): Boolean {
-            return hysteriaProcess?.isAlive == true && ssLocalProcess?.isAlive == true
+            val hyAlive = hysteriaProcess?.isAlive == true
+            return if (usingNativeSocks5) hyAlive else hyAlive && ssLocalProcess?.isAlive == true
         }
     }
 
@@ -69,7 +72,7 @@ class HysteriaService : Service() {
         } else {
             // 无论是 ACTION_START 还是系统自动重启 (intent 为 null)
             if (!isRunning) {
-                startForeground(NOTIFICATION_ID, buildNotification("Hysteria 运行中…"))
+                startForeground(NOTIFICATION_ID, buildNotification(getString(R.string.hy_notif_running_init)))
                 startHysteria()
             } else {
                 Log.d(TAG, "Already running, ignoring start request")
@@ -108,73 +111,39 @@ class HysteriaService : Service() {
         stopHysteria()
         val config = prefsManager.getHysteriaConfig()
 
-        // 写配置文件
-        val configFile = java.io.File(filesDir, "hysteria.yaml")
-        try {
-            val yaml = buildString {
-                appendLine("server: ${config.server}")
-                appendLine("auth: ${config.auth}")
-                appendLine("tls:")
-                appendLine("  insecure: true")
-                appendLine("bandwidth:")
-                appendLine("  up: 100 mbps")
-                appendLine("  down: 100 mbps")
-                appendLine("transport:")
-                appendLine("  type: udp")
-                appendLine("masquerade:")
-                appendLine("  type: proxy")
-                appendLine("  proxy:")
-                appendLine("    url: https://www.bing.com/")
-                appendLine("    rewriteHost: true")
-                appendLine("tcpForwarding:")
-                appendLine("  - listen: 127.0.0.1:18388")
-                appendLine("    remote: 127.0.0.1:18388")
-                appendLine("udpForwarding:")
-                appendLine("  - listen: 127.0.0.1:18388")
-                appendLine("    remote: 127.0.0.1:18388")
-                appendLine("quic:")
-                appendLine("  maxIdleTimeout: 120s")
-                appendLine("  keepAlivePeriod: 60s")
-                appendLine("lazy: false")
-                appendLine("http:")
-                appendLine("  listen: ${config.httpListen}")
-            }
-            configFile.writeText(yaml)
-            Log.d(TAG, "Config written: ${configFile.absolutePath}")
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to write config: ${e.message}")
-            updateNotification("配置写入失败")
-            isRunning = false
-            return
-        }
-
+        val configFile = java.io.File(filesDir, "hysteria.json")
         val binaryPath = java.io.File(applicationInfo.nativeLibraryDir, "libhysteria.so").absolutePath
         val ssBinaryPath = java.io.File(applicationInfo.nativeLibraryDir, "libss-local.so").absolutePath
         if (!java.io.File(binaryPath).exists()) {
             Log.e(TAG, "Binary NOT FOUND: $binaryPath")
-            updateNotification("❌ 找不到 Hysteria 二进制文件")
+            updateNotification(getString(R.string.hy_notif_bin_missing))
             isRunning = false
             stopSelf()
             return
         }
-        if (!java.io.File(ssBinaryPath).exists()) {
-            Log.e(TAG, "Binary NOT FOUND: $ssBinaryPath")
-            updateNotification("找不到 ss-local 二进制文件")
-            isRunning = false
-            stopSelf()
-            return
+        val ssBinaryExists = java.io.File(ssBinaryPath).exists()
+        if (!ssBinaryExists) {
+            Log.w(TAG, "ss-local binary not found; using native Hysteria2 SOCKS5 on 127.0.0.1:1088")
         }
-
-        Log.d(TAG, "Launching: $binaryPath -c ${configFile.absolutePath} client")
 
         hysteriaJob?.cancel()
         hysteriaJob = serviceScope.launch {
+            // Default to ss-local mode when binary exists; auto-fallback to native Hy2 SOCKS5 if remote SS is absent.
+            var useNativeSocks5 = !ssBinaryExists
             while (isActive) {
                 var hy: Process? = null
                 var ss: Process? = null
+                val fallbackTriggered = java.util.concurrent.atomic.AtomicBoolean(false)
                 try {
+                    if (!writeHysteriaConfig(configFile, config, useNativeSocks5)) {
+                        updateNotification(getString(R.string.hy_notif_config_write_failed))
+                        isRunning = false
+                        return@launch
+                    }
+                    Log.d(TAG, "Launching (nativeSocks5=$useNativeSocks5): $binaryPath -c ${configFile.absolutePath} client")
                     killExistingHysteriaProcesses()
                     delay(200)
+                    usingNativeSocks5 = useNativeSocks5
                     val env = arrayOf(
                         "LD_LIBRARY_PATH=${applicationInfo.nativeLibraryDir}",
                         "HYSTERIA_BRUTAL_DEBUG=true"
@@ -186,15 +155,40 @@ class HysteriaService : Service() {
                     )
                     hy = proc
                     hysteriaProcess = proc
-                    ss = ProcessBuilder(ssBinaryPath, "-s", "127.0.0.1:18388", "-l", "1088")
-                        .directory(filesDir)
-                        .redirectOutput(java.io.File("/dev/null"))
-                        .redirectError(java.io.File("/dev/null"))
-                        .start()
-                    ssLocalProcess = ss
+                    if (!useNativeSocks5) {
+                        ss = ProcessBuilder(ssBinaryPath, "-s", "127.0.0.1:18388", "-l", "1088")
+                            .directory(filesDir)
+                            .redirectErrorStream(true)
+                            .start()
+                        ssLocalProcess = ss
+                    } else {
+                        ssLocalProcess = null
+                    }
                     isRunning = true
 
-                    // 读 stdout
+                    val monitorStartAtMs = System.currentTimeMillis() + 1500L
+
+                    fun isHysteria18388ForwardError(line: String): Boolean {
+                        val lower = line.lowercase()
+                        // Do NOT treat QUIC stateless reset / normal close as "missing remote ss".
+                        if (lower.contains("stateless reset") || lower.contains("connection closed")) {
+                            return false
+                        }
+                        if (!lower.contains("tcp forwarding error") && !lower.contains("udp forwarding error")) {
+                            return false
+                        }
+                        return lower.contains("connection refused") ||
+                            lower.contains("dial tcp") ||
+                            lower.contains("unreachable")
+                    }
+
+                    fun triggerNativeFallback(reason: String) {
+                        if (useNativeSocks5 || !fallbackTriggered.compareAndSet(false, true)) return
+                        Log.w(TAG, "$reason; switching to native Hysteria2 SOCKS5 on 127.0.0.1:1088")
+                        useNativeSocks5 = true
+                    }
+
+                    // 读 Hysteria stdout
                     val stdoutThread = Thread {
                         try {
                             proc.inputStream.bufferedReader().use { r ->
@@ -206,6 +200,12 @@ class HysteriaService : Service() {
                                         }
                                     } else {
                                         Log.d("HysteriaStdout", line)
+                                        if (!useNativeSocks5 &&
+                                            System.currentTimeMillis() >= monitorStartAtMs &&
+                                            isHysteria18388ForwardError(line)
+                                        ) {
+                                            triggerNativeFallback("Hysteria 18388 forward error: $line")
+                                        }
                                     }
                                 }
                             }
@@ -215,11 +215,19 @@ class HysteriaService : Service() {
                     }
                     stdoutThread.start()
 
-                    // 读 stderr（关键错误信息在这里）
+                    // 读 Hysteria stderr（关键错误信息在这里）
                     val stderrThread = Thread {
                         try {
                             proc.errorStream.bufferedReader().use { r ->
-                                r.forEachLine { line -> Log.e("HysteriaStderr", line) }
+                                r.forEachLine { line ->
+                                    Log.e("HysteriaStderr", line)
+                                    if (!useNativeSocks5 &&
+                                        System.currentTimeMillis() >= monitorStartAtMs &&
+                                        isHysteria18388ForwardError(line)
+                                    ) {
+                                        triggerNativeFallback("Hysteria 18388 forward error: $line")
+                                    }
+                                }
                             }
                         } catch (e: Throwable) {
                             Log.d(TAG, "Stderr stream closed: ${e.message}")
@@ -227,20 +235,62 @@ class HysteriaService : Service() {
                     }
                     stderrThread.start()
 
+                    // 读 ss-local 输出（注：ss-local-minimal 仅打印启动与 Failed to listen on 错误，连接失败由 Hysteria 日志捕获）
+                    if (ss != null) {
+                        val ssProc = ss
+                        val ssLogThread = Thread {
+                            try {
+                                ssProc.inputStream.bufferedReader().use { r ->
+                                    r.forEachLine { line ->
+                                        Log.d("SsLocal", line)
+                                        if (!useNativeSocks5 && line.contains("Failed to listen on", ignoreCase = true)) {
+                                            triggerNativeFallback("ss-local failed to listen: $line")
+                                        }
+                                    }
+                                }
+                            } catch (e: Throwable) {
+                                Log.d(TAG, "ss-local stream closed: ${e.message}")
+                            }
+                        }
+                        ssLogThread.start()
+                    }
+
                     // 等待 1.5s 判断进程是否正常存活
                     delay(1500)
                     if (isProcessAlive()) {
-                        Log.d(TAG, "Hysteria and ss-local are running")
-                        updateNotification("✅ 运行中 · SOCKS5 127.0.0.1:1088")
+                        if (!useNativeSocks5 && !isLocalPortListening(18388)) {
+                            triggerNativeFallback("Local 127.0.0.1:18388 is not listening")
+                        } else if (!useNativeSocks5) {
+                            // 主动轻触本地 18388，触发 Hysteria 向服务端 dial 18388；若服务端无 ss，Hysteria 会打印 TCP forwarding error
+                            try {
+                                java.net.Socket().use {
+                                    it.connect(java.net.InetSocketAddress("127.0.0.1", 18388), 300)
+                                    it.soTimeout = 400
+                                    it.getInputStream().read()
+                                }
+                            } catch (_: Exception) {}
+                        }
+                        if (!fallbackTriggered.get()) {
+                            Log.d(TAG, "Hysteria running (nativeSocks5=$useNativeSocks5)")
+                            updateNotification(getString(R.string.hy_notif_running_ok))
+                        }
+                    } else if (!useNativeSocks5 && proc.isAlive && ss?.isAlive == false) {
+                        triggerNativeFallback("ss-local exited while Hysteria is alive")
                     } else {
                         val exitCode = try { proc.exitValue() } catch (e: Exception) { -1 }
-                        Log.e(TAG, "Hysteria or ss-local exited early, Hysteria code=$exitCode")
-                        updateNotification("❌ 启动失败 (code=$exitCode)，请检查配置")
+                        Log.e(TAG, "Hysteria exited early (nativeSocks5=$useNativeSocks5), code=$exitCode")
+                        updateNotification(getString(R.string.hy_notif_start_failed, exitCode))
                         isRunning = false
                     }
 
-                    // 等待进程自然结束
-                    while (proc.isAlive && ss.isAlive) delay(1000)
+                    // 运行中持续监测：如果 ss-local 挂掉或触发回退，立即切原生 Hy2 SOCKS5
+                    while (!fallbackTriggered.get() && proc.isAlive) {
+                        if (!useNativeSocks5 && ss?.isAlive == false) {
+                            triggerNativeFallback("ss-local exited during runtime")
+                            break
+                        }
+                        delay(500)
+                    }
                 } catch (e: CancellationException) {
                     Log.d(TAG, "Hysteria loop cancelled, exiting.")
                     break
@@ -249,7 +299,7 @@ class HysteriaService : Service() {
                 } finally {
                     ss?.destroy()
                     hy?.destroy()
-                    if (hysteriaProcess === hy && ssLocalProcess === ss) {
+                    if (hysteriaProcess === hy && (ssLocalProcess === ss || useNativeSocks5)) {
                         isRunning = false
                         lineRttMs = null
                         hysteriaProcess = null
@@ -257,12 +307,89 @@ class HysteriaService : Service() {
                     }
                 }
 
-                if (isActive) {
+                if (isActive && !fallbackTriggered.get()) {
                     Log.d(TAG, "Hysteria died. Auto-restarting in 3 seconds...")
                     delay(3000)
                 }
             }
         }
+    }
+
+    private fun writeHysteriaConfig(
+        configFile: java.io.File,
+        config: com.example.socks5vpn.data.HysteriaConfig,
+        nativeSocks5: Boolean
+    ): Boolean {
+        return try {
+            val httpListen = config.httpListen.trim().let { raw ->
+                when {
+                    raw.isEmpty() -> "127.0.0.1:8118"
+                    raw.startsWith("0.0.0.0:") -> "127.0.0.1:" + raw.removePrefix("0.0.0.0:")
+                    else -> raw
+                }
+            }
+            val tlsJson = org.json.JSONObject().apply {
+                put("insecure", config.insecure)
+                if (config.sni.isNotBlank()) {
+                    put("sni", config.sni.trim())
+                }
+            }
+            val configJson = org.json.JSONObject().apply {
+                put("server", config.server.trim())
+                put("auth", config.auth)
+                put("tls", tlsJson)
+                put("bandwidth", org.json.JSONObject().apply {
+                    put("up", "100 mbps")
+                    put("down", "100 mbps")
+                })
+                put("transport", org.json.JSONObject().apply {
+                    put("type", "udp")
+                })
+                put("masquerade", org.json.JSONObject().apply {
+                    put("type", "proxy")
+                    put("proxy", org.json.JSONObject().apply {
+                        put("url", "https://www.bing.com/")
+                        put("rewriteHost", true)
+                    })
+                })
+                if (nativeSocks5) {
+                    put("socks5", org.json.JSONObject().apply {
+                        put("listen", "127.0.0.1:1088")
+                    })
+                } else {
+                    val forwardEntry = org.json.JSONObject().apply {
+                        put("listen", "127.0.0.1:18388")
+                        put("remote", "127.0.0.1:18388")
+                    }
+                    put("tcpForwarding", org.json.JSONArray().put(forwardEntry))
+                    put("udpForwarding", org.json.JSONArray().put(org.json.JSONObject(forwardEntry.toString())))
+                }
+                put("quic", org.json.JSONObject().apply {
+                    put("maxIdleTimeout", "120s")
+                    put("keepAlivePeriod", "60s")
+                })
+                put("lazy", false)
+                put("http", org.json.JSONObject().apply {
+                    put("listen", httpListen)
+                })
+            }
+            // org.json escapes "/" as "\/", which breaks YAML parsers; writing clean JSON to .json avoids all YAML quirks.
+            configFile.writeText(configJson.toString(2).replace("\\/", "/"))
+            Log.d(TAG, "Config written (nativeSocks5=$nativeSocks5): ${configFile.absolutePath}")
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to write config: ${e.message}")
+            false
+        }
+    }
+
+    private fun isLocalPortListening(port: Int): Boolean = try {
+        java.net.Socket().use {
+            it.connect(java.net.InetSocketAddress("127.0.0.1", port), 300)
+            true
+        }
+    } catch (_: Exception) {
+        false
     }
 
     private fun stopHysteria() {
@@ -276,6 +403,7 @@ class HysteriaService : Service() {
         killExistingHysteriaProcesses()
         ssLocalProcess = null
         hysteriaProcess = null
+        usingNativeSocks5 = false
         lineRttMs = null
         isRunning = false
     }
@@ -284,8 +412,8 @@ class HysteriaService : Service() {
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
-                CHANNEL_ID, "Hysteria 代理服务", NotificationManager.IMPORTANCE_LOW
-            ).apply { description = "Hysteria SOCKS5 代理运行状态" }
+                CHANNEL_ID, getString(R.string.hy_channel_name), NotificationManager.IMPORTANCE_LOW
+            ).apply { description = getString(R.string.hy_channel_desc) }
             getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
         }
     }

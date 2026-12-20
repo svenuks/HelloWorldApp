@@ -16,6 +16,7 @@ import com.example.socks5vpn.prefs.PrefsManager
 import com.example.socks5vpn.data.HysteriaConfig
 import com.example.socks5vpn.protocol.DnsProcessor
 import com.example.socks5vpn.protocol.IpPacket
+import com.example.socks5vpn.protocol.Ipv4CidrUtils
 import com.example.socks5vpn.protocol.TcpPacket
 import com.example.socks5vpn.protocol.TcpSession
 import com.example.socks5vpn.service.HysteriaService
@@ -288,7 +289,7 @@ class Socks5VpnService : VpnService() {
         val builder = Builder()
             .setMtu(1400)
             .addAddress("10.0.0.1", 24)
-            .setSession("网络代理服务")
+            .setSession(getString(R.string.vpn_session_name))
 
         builder.addDnsServer("1.1.1.1")
         builder.addDnsServer("8.8.8.8")
@@ -316,31 +317,40 @@ class Socks5VpnService : VpnService() {
     }
 
     private fun addGlobalRouteExcludingLocalNetworks(builder: Builder) {
-        try {
-            builder.addRoute("0.0.0.0", 0)
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to add global route: ${e.message}")
-        }
-
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-            Log.w(TAG, "LAN route exclusion requires Android 13; using the global route")
-            return
-        }
-
         val excludedSubnets = listOf(
             "10.0.0.0/8",
-            "172.16.0.0/12",
+            "127.0.0.0/8",
             "169.254.0.0/16",
+            "172.16.0.0/12",
             "192.168.0.0/16"
         )
 
-        for (subnet in excludedSubnets) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             try {
-                builder.excludeRoute(toIpPrefix(subnet))
-                Log.d(TAG, "Bypass local route: $subnet")
+                builder.addRoute("0.0.0.0", 0)
             } catch (e: Exception) {
-                Log.e(TAG, "Failed to exclude local route $subnet: ${e.message}")
+                Log.e(TAG, "Failed to add global route: ${e.message}")
             }
+            for (subnet in excludedSubnets) {
+                // Android 13+ rejects loopback in excludeRoute and excludes it automatically.
+                if (subnet == "127.0.0.0/8") continue
+                try {
+                    builder.excludeRoute(toIpPrefix(subnet))
+                    Log.d(TAG, "Bypass local route: $subnet")
+                } catch (e: Exception) {
+                    Log.e(TAG, "Failed to exclude local route $subnet: ${e.message}")
+                }
+            }
+        } else {
+            val publicRoutes = Ipv4CidrUtils.excludeSubnets(excludedSubnets)
+            for ((addr, prefix) in publicRoutes) {
+                try {
+                    builder.addRoute(addr, prefix)
+                } catch (e: Exception) {
+                    Log.e(TAG, "Failed to add public route $addr/$prefix: ${e.message}")
+                }
+            }
+            Log.d(TAG, "Bypass LAN on API < 33 using ${publicRoutes.size} public CIDR routes")
         }
     }
 
@@ -402,6 +412,8 @@ class Socks5VpnService : VpnService() {
         
         var session = sessions[key]
         if (session == null) {
+            // Ignore stray non-SYN packets (e.g., stale FIN/ACK) to avoid zombie sessions
+            if (!packet.isSYN) return
             val socksHost = "127.0.0.1"
             val socksPort = 1088
 
@@ -460,7 +472,7 @@ class Socks5VpnService : VpnService() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val serviceChannel = NotificationChannel(
                 CHANNEL_ID,
-                "网络代理服务通道",
+                getString(R.string.vpn_channel_name),
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
                 setShowBadge(true)
@@ -487,7 +499,7 @@ class Socks5VpnService : VpnService() {
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("hello world")
-            .setContentText("-  世界已上线  ·  Hello World  -")
+            .setContentText(getString(R.string.status_online))
             .setSmallIcon(R.drawable.ic_logo)
             .setContentIntent(pendingIntent)
             .setOngoing(true)
@@ -496,7 +508,7 @@ class Socks5VpnService : VpnService() {
             .setBadgeIconType(NotificationCompat.BADGE_ICON_SMALL)
             .addAction(
                 android.R.drawable.ic_menu_close_clear_cancel,
-                "断开代理连接",
+                getString(R.string.vpn_action_disconnect),
                 stopPendingIntent
             )
             .build()

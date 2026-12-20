@@ -8,7 +8,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
-class PrefsManager(context: Context) {
+class PrefsManager(private val context: Context) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     fun getHysteriaProfiles(): MutableList<HysteriaProfile> {
@@ -21,9 +21,11 @@ class PrefsManager(context: Context) {
                     val item = array.getJSONObject(index)
                     profiles += HysteriaProfile(
                         id = item.optString("id", UUID.randomUUID().toString()),
-                        name = item.optString("name", "线路"),
+                        name = item.optString("name", context.getString(com.example.socks5vpn.R.string.default_profile_name)),
                         server = item.optString("server", ""),
-                        auth = item.optString("auth", "")
+                        auth = item.optString("auth", ""),
+                        sni = item.optString("sni", ""),
+                        insecure = item.optBoolean("insecure", true)
                     )
                 }
             } catch (e: Exception) {
@@ -52,6 +54,8 @@ class PrefsManager(context: Context) {
                 put("name", profile.name)
                 put("server", profile.server)
                 put("auth", profile.auth)
+                put("sni", profile.sni)
+                put("insecure", profile.insecure)
             })
         }
         prefs.edit().putString(KEY_HYSTERIA_PROFILES, array.toString()).apply()
@@ -92,12 +96,32 @@ class PrefsManager(context: Context) {
 
     fun getHysteriaConfig(): HysteriaConfig {
         val active = getActiveProfile()
+        val socks5 = normalizeLoopbackListen(
+            prefs.getString(KEY_HYSTERIA_SOCKS5, "127.0.0.1:1088") ?: "127.0.0.1:1088",
+            "127.0.0.1:1088"
+        )
+        val http = normalizeLoopbackListen(
+            prefs.getString(KEY_HYSTERIA_HTTP, "127.0.0.1:8118") ?: "127.0.0.1:8118",
+            "127.0.0.1:8118"
+        )
         return HysteriaConfig(
             server = active.server,
             auth = active.auth,
-            socks5Listen = prefs.getString(KEY_HYSTERIA_SOCKS5, "127.0.0.1:1088") ?: "127.0.0.1:1088",
-            httpListen = prefs.getString(KEY_HYSTERIA_HTTP, "127.0.0.1:8118") ?: "127.0.0.1:8118"
+            socks5Listen = socks5,
+            httpListen = http,
+            sni = active.sni,
+            insecure = active.insecure
         )
+    }
+
+    private fun normalizeLoopbackListen(raw: String, fallback: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return fallback
+        return if (trimmed.startsWith("0.0.0.0:")) {
+            "127.0.0.1:" + trimmed.removePrefix("0.0.0.0:")
+        } else {
+            trimmed
+        }
     }
 
     var routeDns: Boolean

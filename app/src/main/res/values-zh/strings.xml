@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Hello World</string>
+
+    <!-- Main screen / Service tab -->
+    <string name="tagline">-  连接世界  ·  感受世界  -</string>
+    <string name="tap_to_start">点击开启世界之窗</string>
+    <string name="tap_to_stop">点击关闭世界之窗</string>
+    <string name="status_online">-  世界已上线  ·  Hello World  -</string>
+    <string name="status_offline">-  世界已离线  ·  Hello Myself  -</string>
+    <string name="realtime_speed">实时网速</string>
+    <string name="state_online">在线</string>
+    <string name="state_offline">离线</string>
+    <string name="upload_total_rate">上行总量 / 速率</string>
+    <string name="download_total_rate">下行总量 / 速率</string>
+    <string name="service_overview">服务概览</string>
+    <string name="proxy_protocol">代理协议</string>
+    <string name="exit_node">出口节点</string>
+    <string name="not_configured">未配置</string>
+    <string name="dns_security">DNS安全</string>
+    <string name="enabled">启用</string>
+    <string name="dns_acceleration">DNS加速</string>
+    <string name="item_count">%1$d 项</string>
+    <string name="item_count_arrow">%1$d 项  ›</string>
+    <string name="routing_policy">路由策略</string>
+    <string name="bypass_mode">绕过模式</string>
+    <string name="bypass_priority">绕过优先</string>
+    <string name="bypass_list">绕过清单</string>
+
+    <!-- Config tab -->
+    <string name="save_and_apply">保存并应用</string>
+    <string name="hysteria_profiles">Hysteria 线路</string>
+    <string name="label_status">状态：</string>
+    <string name="label_latency">延时：</string>
+    <string name="profile_active">已激活</string>
+    <string name="profile_inactive">未激活</string>
+    <string name="profile_activating">激活中</string>
+    <string name="profile_activation_failed">激活失败</string>
+    <string name="btn_add">添加</string>
+    <string name="btn_edit">编辑</string>
+    <string name="btn_delete">删除</string>
+    <string name="runtime_status">运行状态</string>
+    <string name="label_service">服务</string>
+    <string name="not_started">未启动</string>
+    <string name="local_ports">本地端口</string>
+    <string name="label_connectivity">连通</string>
+    <string name="label_latency_short">延时</string>
+    <string name="waiting_test">等待测试</string>
+    <string name="waiting_test_ellipsis">等待测试...</string>
+    <string name="btn_test">测试</string>
+    <string name="testing">测试中</string>
+    <string name="test_ok">正常</string>
+    <string name="test_failed">失败</string>
+    <string name="dns_protection_title">DNS安全防护</string>
+    <string name="dns_protection_desc">主：1.1.1.1  备：8.8.8.8</string>
+    <string name="bypass_lan_title">绕过局域网</string>
+    <string name="bypass_lan_desc">私网直连，关闭后全局转发</string>
+    <string name="dns_direct_resolve">本地解析</string>
+    <string name="dns_secure_resolve">安全解析</string>
+    <string name="dns_resolve_failed">解析失败</string>
+    <string name="dns_no_address">未返回地址</string>
+    <string name="dns_no_ipv4">未返回 IPv4 地址</string>
+    <string name="process_port_ok">进程:正常  |  端口:正常</string>
+    <string name="process_ok_port_bad">进程:正常  |  端口:异常</string>
+    <string name="process_stopped_port_dash">进程:未启动  |  端口:—</string>
+
+    <!-- Profile dialogs & toasts -->
+    <string name="default_profile_name">线路</string>
+    <string name="toast_active_profile_empty">当前激活线路配置为空，请点击编辑设置</string>
+    <string name="toast_config_saved">配置已保存并应用</string>
+    <string name="toast_keep_one_profile">至少保留一条线路</string>
+    <string name="hint_profile_name">线路名称</string>
+    <string name="hint_server_address">服务器地址</string>
+    <string name="hint_auth_info">认证信息</string>
+    <string name="hint_tls_sni">TLS SNI（可选）</string>
+    <string name="label_allow_insecure_tls">允许不安全 TLS（跳过证书校验）</string>
+    <string name="dialog_add_profile">添加线路</string>
+    <string name="dialog_edit_profile">编辑线路</string>
+    <string name="dialog_delete_profile">删除线路</string>
+    <string name="dialog_delete_profile_msg">确定删除“%1$s”吗？</string>
+    <string name="btn_cancel">取消</string>
+    <string name="btn_save">保存</string>
+
+    <!-- App selector & split routing -->
+    <string name="app_selector_title">分应用代理设置</string>
+    <string name="search_apps_hint">搜索应用名称或包名...</string>
+    <string name="app_mode_bypass_title">勾选绕过模式</string>
+    <string name="app_mode_bypass_desc">勾选的应用直连绕过，未勾选走代理</string>
+    <string name="app_mode_bypass_desc_detail">勾选的应用不经过代理，未勾选的应用全部转发。</string>
+
+    <!-- DNS acceleration activity -->
+    <string name="action_back">返回</string>
+    <string name="dns_accel_list_title">DNS加速列表</string>
+    <string name="dns_accel_empty">暂无加速记录</string>
+    <string name="dns_accel_hits">命中 %1$s 次</string>
+
+    <!-- Bottom navigation -->
+    <string name="tab_service">服务</string>
+    <string name="tab_apps">分流</string>
+    <string name="tab_settings">配置</string>
+
+    <!-- Notifications & Services -->
+    <string name="hy_notif_running_init">Hysteria 运行中…</string>
+    <string name="hy_notif_config_write_failed">配置写入失败</string>
+    <string name="hy_notif_bin_missing">❌ 找不到 Hysteria 二进制文件</string>
+    <string name="hy_notif_ss_missing">找不到 ss-local 二进制文件</string>
+    <string name="hy_notif_running_ok">✅ 运行中 · SOCKS5 127.0.0.1:1088</string>
+    <string name="hy_notif_start_failed">❌ 启动失败 (code=%1$d)，请检查配置</string>
+    <string name="hy_channel_name">Hysteria 代理服务</string>
+    <string name="hy_channel_desc">Hysteria SOCKS5 代理运行状态</string>
+    <string name="vpn_session_name">网络代理服务</string>
+    <string name="vpn_channel_name">网络代理服务通道</string>
+    <string name="vpn_action_disconnect">断开代理连接</string>
+
+    <!-- App update -->
+    <string name="update_section_title">版本更新</string>
+    <string name="update_current_version">当前版本：v%1$s</string>
+    <string name="update_btn_check">检查更新</string>
+    <string name="update_checking">检查中…</string>
+    <string name="update_available_title">发现新版本 (v%1$s)</string>
+    <string name="update_available_fallback">GitHub Releases 已发布新版本。</string>
+    <string name="update_btn_download">前往下载</string>
+    <string name="update_btn_later">稍后</string>
+    <string name="update_up_to_date">已是最新版本 (v%1$s)</string>
+    <string name="update_check_failed">检查更新失败：%1$s</string>
+</resources>

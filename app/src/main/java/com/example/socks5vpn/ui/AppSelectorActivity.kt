@@ -27,8 +27,8 @@ class AppSelectorActivity : AppCompatActivity() {
         setContentView(R.layout.activity_app_selector)
         prefs = PrefsManager(this)
 
-        findViewById<TextView>(R.id.tv_mode_title).text = "勾选绕过模式"
-        findViewById<TextView>(R.id.tv_mode_desc).text = "勾选的应用不经过代理，未勾选的应用全部转发。"
+        findViewById<TextView>(R.id.tv_mode_title).text = getString(R.string.app_mode_bypass_title)
+        findViewById<TextView>(R.id.tv_mode_desc).text = getString(R.string.app_mode_bypass_desc_detail)
         findViewById<android.view.View>(R.id.btn_back).setOnClickListener { finish() }
 
         adapter = AppListAdapter { app ->

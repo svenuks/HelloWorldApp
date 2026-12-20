@@ -47,7 +47,7 @@ class TcpSession(
     private val remoteHost = IpPacket.intToIpString(remoteIp)
     
     @Volatile var lastActiveMs = System.currentTimeMillis()
-    private val writeChannel = Channel<ByteArray>(Channel.UNLIMITED)
+    private val writeChannel = Channel<ByteArray>(256)
 
     companion object {
         private const val TAG = "TcpSession"
@@ -158,6 +158,10 @@ class TcpSession(
         val payload = packet.getPayload()
         if (payload.isNotEmpty()) {
             synchronized(this) {
+                if (writeChannel.trySend(payload).isFailure) {
+                    // Backpressure: do not ACK so client TCP stack slows down and retransmits
+                    return
+                }
                 val nextAck = packet.sequenceNumber + payload.size
                 if (nextAck > serverAck) {
                     serverAck = nextAck
@@ -165,7 +169,6 @@ class TcpSession(
 
                 // Inform client immediately that we got the data.
                 sendAckToClient()
-                writeChannel.trySend(payload)
 
                 // Update traffic counters
                 com.example.socks5vpn.service.Socks5VpnService.totalBytesSent.addAndGet(payload.size.toLong())
@@ -296,7 +299,7 @@ class TcpSession(
             // Update traffic counters
             com.example.socks5vpn.service.Socks5VpnService.totalBytesReceived.addAndGet(length.toLong())
             
-            val maxPayloadSize = 1460
+            val maxPayloadSize = 1360 // TUN MTU (1400) - IPv4 header (20) - TCP header (20)
             var offset = 0
             while (offset < length) {
                 val chunkSize = Math.min(maxPayloadSize, length - offset)

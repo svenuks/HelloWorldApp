@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
@@ -28,6 +29,9 @@ import com.example.socks5vpn.data.HysteriaProfile
 import com.example.socks5vpn.prefs.PrefsManager
 import com.example.socks5vpn.protocol.DnsProcessor
 import com.example.socks5vpn.protocol.Socks5Client
+import com.example.socks5vpn.update.ReleaseInfo
+import com.example.socks5vpn.update.UpdateCheckResult
+import com.example.socks5vpn.update.UpdateChecker
 import com.example.socks5vpn.service.HysteriaService
 import com.example.socks5vpn.service.Socks5VpnService
 import kotlinx.coroutines.*
@@ -66,6 +70,9 @@ class MainActivity : AppCompatActivity() {
         checkNotificationPermission()
         startService(Intent(this, HysteriaService::class.java).apply { action = HysteriaService.ACTION_START })
         selectTab(TAB_SERVICE)
+        if (UpdateChecker.shouldAutoCheck(this)) {
+            checkForUpdates(manual = false)
+        }
     }
 
     override fun onResume() {
@@ -99,6 +106,8 @@ class MainActivity : AppCompatActivity() {
             }
             override fun afterTextChanged(s: Editable?) = Unit
         })
+        findViewById<TextView>(R.id.tv_app_version).text =
+            getString(R.string.update_current_version, currentVersionName())
     }
 
     private fun setupListeners() {
@@ -112,6 +121,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btn_delete_profile).setOnClickListener { showDeleteProfileDialog() }
         findViewById<Button>(R.id.btn_hysteria_test).setOnClickListener { testHysteria() }
         findViewById<Button>(R.id.btn_test_dns).setOnClickListener { testDns() }
+        findViewById<Button>(R.id.btn_check_update).setOnClickListener { checkForUpdates(manual = true) }
         findViewById<View>(R.id.row_dns_acceleration).setOnClickListener {
             startActivity(Intent(this, DnsAccelerationActivity::class.java))
         }
@@ -153,7 +163,7 @@ class MainActivity : AppCompatActivity() {
     private fun saveConfig() {
         val active = prefs.getActiveProfile()
         if (active.server.isBlank()) {
-            Toast.makeText(this, "当前激活线路配置为空，请点击编辑设置", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.toast_active_profile_empty), Toast.LENGTH_SHORT).show()
             return
         }
         prefs.bypassLan = bypassSwitch.isChecked
@@ -162,7 +172,7 @@ class MainActivity : AppCompatActivity() {
         )
         applyConfigTransition()
         updateOverview()
-        Toast.makeText(this, "配置已保存并应用", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, getString(R.string.toast_config_saved), Toast.LENGTH_SHORT).show()
     }
 
     private fun applyConfigTransition() {
@@ -199,9 +209,9 @@ class MainActivity : AppCompatActivity() {
             setTextColor(if (running) COLOR_CYAN else COLOR_MUTED)
         }
         findViewById<TextView>(R.id.tv_tap_hint).text =
-            if (running) "点击关闭世界之窗" else "点击开启世界之窗"
+            if (running) getString(R.string.tap_to_stop) else getString(R.string.tap_to_start)
         findViewById<TextView>(R.id.tv_status_text).apply {
-            text = if (running) "-  世界已上线  ·  Hello World  -" else "-  世界已离线  ·  Hello Myself  -"
+            text = if (running) getString(R.string.status_online) else getString(R.string.status_offline)
             setTextColor(if (running) COLOR_CYAN else COLOR_MUTED)
         }
         powerButton.setBackgroundResource(if (running) R.drawable.circle_glow else R.drawable.circle_glow_off)
@@ -211,22 +221,22 @@ class MainActivity : AppCompatActivity() {
     private fun updateOverview() {
         val active = prefs.getActiveProfile()
         findViewById<TextView>(R.id.tv_overview_proxy).text = "Hysteria 2"
-        findViewById<TextView>(R.id.tv_overview_server).text = active.server.ifBlank { "未配置" }
+        findViewById<TextView>(R.id.tv_overview_server).text = active.server.ifBlank { getString(R.string.not_configured) }
         findViewById<TextView>(R.id.tv_overview_dns).apply {
-            text = "启用"
+            text = getString(R.string.enabled)
             setTextColor(android.graphics.Color.WHITE)
         }
         findViewById<TextView>(R.id.tv_overview_dns_acceleration).apply {
             val count = DnsProcessor.getHotEntries(dnsHotStatsFile()).size
-            text = "$count 项  ›"
+            text = getString(R.string.item_count_arrow, count)
             setTextColor(COLOR_CYAN)
         }
         findViewById<TextView>(R.id.tv_overview_mode).apply {
-            text = "绕过优先"
+            text = getString(R.string.bypass_priority)
             setTextColor(android.graphics.Color.WHITE)
         }
         findViewById<TextView>(R.id.tv_overview_apps).apply {
-            text = "${prefs.selectedApps.size} 项"
+            text = getString(R.string.item_count, prefs.selectedApps.size)
             setTextColor(android.graphics.Color.WHITE)
         }
     }
@@ -235,10 +245,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateModeText() {
         findViewById<TextView>(R.id.tv_mode_title).apply {
-            text = "勾选绕过模式"
+            text = getString(R.string.app_mode_bypass_title)
             setTextColor(COLOR_CYAN)
         }
-        findViewById<TextView>(R.id.tv_mode_desc).text = "勾选的应用直连绕过，未勾选走代理"
+        findViewById<TextView>(R.id.tv_mode_desc).text = getString(R.string.app_mode_bypass_desc)
     }
 
     private fun startVisibleJobs() {
@@ -287,7 +297,7 @@ class MainActivity : AppCompatActivity() {
             formatBytes(Socks5VpnService.totalBytesReceived.get()), downloadSpeed
         )
         findViewById<TextView>(R.id.tv_traffic_status).apply {
-            text = if (running) "在线" else "离线"
+            text = if (running) getString(R.string.state_online) else getString(R.string.state_offline)
             setTextColor(if (running) COLOR_CYAN else COLOR_MUTED)
         }
         findViewById<View>(R.id.view_live_dot).apply {
@@ -329,15 +339,15 @@ class MainActivity : AppCompatActivity() {
             val portReady = running && withContext(Dispatchers.IO) { isLocalPortListening(1088) }
             findViewById<TextView>(R.id.tv_hysteria_status).apply {
                 text = when {
-                    portReady -> "进程:正常  |  端口:正常"
-                    running -> "进程:正常  |  端口:异常"
-                    else -> "进程:未启动  |  端口:—"
+                    portReady -> getString(R.string.process_port_ok)
+                    running -> getString(R.string.process_ok_port_bad)
+                    else -> getString(R.string.process_stopped_port_dash)
                 }
                 setTextColor(android.graphics.Color.WHITE)
             }
             findViewById<TextView>(R.id.tv_hy_s5_listen).text = "S5 1088  |  HTTP 8118"
             if (activatingProfileId == null) {
-                setLineStatus(if (portReady) "已激活" else "未激活")
+                setLineStatus(if (portReady) getString(R.string.profile_active) else getString(R.string.profile_inactive))
             }
         }
     }
@@ -386,11 +396,11 @@ class MainActivity : AppCompatActivity() {
         val result = findViewById<TextView>(R.id.tv_hysteria_test_result)
         val latency = findViewById<TextView>(R.id.tv_hysteria_latency_result)
         button.isEnabled = false
-        result.text = "测试中"
+        result.text = getString(R.string.testing)
         latency.text = "—"
         lifecycleScope.launch {
             val value = measureGoogleLatency()
-            result.text = if (value != null) "正常" else "失败"
+            result.text = if (value != null) getString(R.string.test_ok) else getString(R.string.test_failed)
             latency.text = value?.let { "$it ms" } ?: "--"
             button.isEnabled = true
         }
@@ -402,20 +412,20 @@ class MainActivity : AppCompatActivity() {
         val directView = findViewById<TextView>(R.id.tv_dns_direct_result)
         val secureView = findViewById<TextView>(R.id.tv_dns_socks_result)
         button.isEnabled = false
-        button.text = "测试中"
-        directView.text = "测试中"
-        secureView.text = "测试中"
+        button.text = getString(R.string.testing)
+        directView.text = getString(R.string.testing)
+        secureView.text = getString(R.string.testing)
         lifecycleScope.launch {
             val directResult = withContext(Dispatchers.IO) {
                 runCatching {
                     java.net.InetAddress.getAllByName(domain)
                         .mapNotNull { it.hostAddress }
                         .firstOrNull()
-                        ?: error("未返回地址")
+                        ?: error(getString(R.string.dns_no_address))
                 }
             }
             val secureResult = withContext(Dispatchers.IO) {
-                var result: Result<String> = Result.failure(IllegalStateException("未返回 IPv4 地址"))
+                var result: Result<String> = Result.failure(IllegalStateException(getString(R.string.dns_no_ipv4)))
                 for (dnsServer in listOf("1.1.1.1", "8.8.8.8")) {
                     val attempt = runCatching {
                         Socks5Client.resolveDomainOverSocks(
@@ -424,16 +434,16 @@ class MainActivity : AppCompatActivity() {
                             domain,
                             dnsServer,
                             timeoutMs = 5000
-                        ).firstOrNull() ?: error("未返回 IPv4 地址")
+                        ).firstOrNull() ?: error(getString(R.string.dns_no_ipv4))
                     }
                     result = attempt
                     if (attempt.isSuccess) break
                 }
                 result
             }
-            directView.text = directResult.getOrElse { "解析失败" }
-            secureView.text = secureResult.getOrElse { "解析失败" }
-            button.text = "测试"
+            directView.text = directResult.getOrElse { getString(R.string.dns_resolve_failed) }
+            secureView.text = secureResult.getOrElse { getString(R.string.dns_resolve_failed) }
+            button.text = getString(R.string.btn_test)
             button.isEnabled = true
         }
     }
@@ -462,7 +472,7 @@ class MainActivity : AppCompatActivity() {
         prefs.setActiveProfileId(profile.id)
         loadConfig()
         updateOverview()
-        setLineStatus("激活中")
+        setLineStatus(getString(R.string.profile_activating))
         setLineLatency(null)
 
         startService(Intent(this, HysteriaService::class.java).apply {
@@ -479,9 +489,9 @@ class MainActivity : AppCompatActivity() {
             }
             if (prefs.getActiveProfileId() == profile.id) {
                 if (verifiedLatency != null) {
-                    setLineStatus("已激活")
+                    setLineStatus(getString(R.string.profile_active))
                 } else {
-                    setLineStatus("激活失败")
+                    setLineStatus(getString(R.string.profile_activation_failed))
                     setLineLatency(null)
                 }
                 updateOverview()
@@ -491,7 +501,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateActiveProfileDisplay() {
-        setLineStatus(if (HysteriaService.isRunning) "已激活" else "未激活")
+        setLineStatus(if (HysteriaService.isRunning) getString(R.string.profile_active) else getString(R.string.profile_inactive))
     }
 
     private fun showProfileDialog(existing: HysteriaProfile?) {
@@ -499,26 +509,41 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(48, 12, 48, 0)
         }
-        val name = EditText(this).apply { hint = "线路名称"; setText(existing?.name.orEmpty()) }
+        val name = EditText(this).apply { hint = getString(R.string.hint_profile_name); setText(existing?.name.orEmpty()) }
         val server = EditText(this).apply {
-            hint = "服务器地址"
+            hint = getString(R.string.hint_server_address)
             setText(existing?.server.orEmpty().replace(Regex(":\\d+$"), ""))
         }
-        val auth = EditText(this).apply { hint = "认证信息"; setText(existing?.auth.orEmpty()) }
+        val auth = EditText(this).apply { hint = getString(R.string.hint_auth_info); setText(existing?.auth.orEmpty()) }
+        val sni = EditText(this).apply { hint = getString(R.string.hint_tls_sni); setText(existing?.sni.orEmpty()) }
+        val insecure = CheckBox(this).apply {
+            text = getString(R.string.label_allow_insecure_tls)
+            isChecked = existing?.insecure ?: true
+        }
         container.addView(name); container.addView(server); container.addView(auth)
+        container.addView(sni); container.addView(insecure)
         AlertDialog.Builder(this)
-            .setTitle(if (existing == null) "添加线路" else "编辑线路")
+            .setTitle(if (existing == null) getString(R.string.dialog_add_profile) else getString(R.string.dialog_edit_profile))
             .setView(container)
-            .setNegativeButton("取消", null)
-            .setPositiveButton("保存") { _, _ ->
+            .setNegativeButton(getString(R.string.btn_cancel), null)
+            .setPositiveButton(getString(R.string.btn_save)) { _, _ ->
                 if (name.text.isBlank() || server.text.isBlank()) return@setPositiveButton
                 val serverAddress = server.text.toString().trim().replace(Regex(":\\d+$"), "") + ":443"
                 val profiles = prefs.getHysteriaProfiles()
                 val profile = existing?.copy(
                     name = name.text.toString().trim(),
                     server = serverAddress,
-                    auth = auth.text.toString()
-                ) ?: HysteriaProfile(UUID.randomUUID().toString(), name.text.toString().trim(), serverAddress, auth.text.toString())
+                    auth = auth.text.toString(),
+                    sni = sni.text.toString().trim(),
+                    insecure = insecure.isChecked
+                ) ?: HysteriaProfile(
+                    id = UUID.randomUUID().toString(),
+                    name = name.text.toString().trim(),
+                    server = serverAddress,
+                    auth = auth.text.toString(),
+                    sni = sni.text.toString().trim(),
+                    insecure = insecure.isChecked
+                )
                 val index = profiles.indexOfFirst { it.id == profile.id }
                 if (index >= 0) profiles[index] = profile else profiles += profile
                 prefs.saveHysteriaProfiles(profiles)
@@ -531,15 +556,15 @@ class MainActivity : AppCompatActivity() {
     private fun showDeleteProfileDialog() {
         val profiles = prefs.getHysteriaProfiles()
         if (profiles.size <= 1) {
-            Toast.makeText(this, "至少保留一条线路", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.toast_keep_one_profile), Toast.LENGTH_SHORT).show()
             return
         }
         val active = prefs.getActiveProfile()
         AlertDialog.Builder(this)
-            .setTitle("删除线路")
-            .setMessage("确定删除“${active.name}”吗？")
-            .setNegativeButton("取消", null)
-            .setPositiveButton("删除") { _, _ ->
+            .setTitle(getString(R.string.dialog_delete_profile))
+            .setMessage(getString(R.string.dialog_delete_profile_msg, active.name))
+            .setNegativeButton(getString(R.string.btn_cancel), null)
+            .setPositiveButton(getString(R.string.btn_delete)) { _, _ ->
                 val remaining = profiles.filterNot { it.id == active.id }
                 prefs.saveHysteriaProfiles(remaining)
                 prefs.setActiveProfileId(remaining.first().id)
@@ -560,6 +585,65 @@ class MainActivity : AppCompatActivity() {
             }
             appAdapter.setApps(apps)
         }
+    }
+
+    private fun currentVersionName(): String = try {
+        packageManager.getPackageInfo(packageName, 0).versionName ?: "0.0.0"
+    } catch (_: Exception) {
+        "0.0.0"
+    }
+
+    private fun checkForUpdates(manual: Boolean) {
+        val button = findViewById<Button>(R.id.btn_check_update)
+        if (manual) {
+            button.isEnabled = false
+            button.text = getString(R.string.update_checking)
+        }
+        val currentVersion = currentVersionName()
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                UpdateChecker.checkLatestRelease(currentVersion)
+            }
+            UpdateChecker.markChecked(this@MainActivity)
+            if (manual) {
+                button.isEnabled = true
+                button.text = getString(R.string.update_btn_check)
+            }
+            when (result) {
+                is UpdateCheckResult.Available -> showUpdateDialog(result.release)
+                is UpdateCheckResult.UpToDate -> {
+                    if (manual) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            getString(R.string.update_up_to_date, result.currentVersion),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+                is UpdateCheckResult.Error -> {
+                    if (manual) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            getString(R.string.update_check_failed, result.message),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun showUpdateDialog(release: ReleaseInfo) {
+        if (isFinishing || isDestroyed) return
+        val message = release.notes.ifBlank { getString(R.string.update_available_fallback) }
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.update_available_title, release.version))
+            .setMessage(message)
+            .setNegativeButton(getString(R.string.update_btn_later), null)
+            .setPositiveButton(getString(R.string.update_btn_download)) { _, _ ->
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(release.downloadUrl)))
+            }
+            .show()
     }
 
     private fun checkNotificationPermission() {

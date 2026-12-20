@@ -1,4 +1,126 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Hello World</string>
+
+    <!-- Main screen / Service tab -->
+    <string name="tagline">-  Connect the World  ·  Feel the World  -</string>
+    <string name="tap_to_start">Tap to open the window to the world</string>
+    <string name="tap_to_stop">Tap to close the window to the world</string>
+    <string name="status_online">-  World Online  ·  Hello World  -</string>
+    <string name="status_offline">-  World Offline  ·  Hello Myself  -</string>
+    <string name="realtime_speed">Live Speed</string>
+    <string name="state_online">Online</string>
+    <string name="state_offline">Offline</string>
+    <string name="upload_total_rate">Upload Total / Rate</string>
+    <string name="download_total_rate">Download Total / Rate</string>
+    <string name="service_overview">Service Overview</string>
+    <string name="proxy_protocol">Protocol</string>
+    <string name="exit_node">Exit Node</string>
+    <string name="not_configured">Not configured</string>
+    <string name="dns_security">DNS Security</string>
+    <string name="enabled">Enabled</string>
+    <string name="dns_acceleration">DNS Cache</string>
+    <string name="item_count">%1$d items</string>
+    <string name="item_count_arrow">%1$d items  ›</string>
+    <string name="routing_policy">Routing Policy</string>
+    <string name="bypass_mode">Bypass Mode</string>
+    <string name="bypass_priority">Bypass First</string>
+    <string name="bypass_list">Bypass List</string>
+
+    <!-- Config tab -->
+    <string name="save_and_apply">Save &amp; Apply</string>
+    <string name="hysteria_profiles">Hysteria Profiles</string>
+    <string name="label_status">Status: </string>
+    <string name="label_latency">Latency: </string>
+    <string name="profile_active">Active</string>
+    <string name="profile_inactive">Inactive</string>
+    <string name="profile_activating">Activating</string>
+    <string name="profile_activation_failed">Activation failed</string>
+    <string name="btn_add">Add</string>
+    <string name="btn_edit">Edit</string>
+    <string name="btn_delete">Delete</string>
+    <string name="runtime_status">Runtime Status</string>
+    <string name="label_service">Service</string>
+    <string name="not_started">Stopped</string>
+    <string name="local_ports">Local Ports</string>
+    <string name="label_connectivity">Connectivity</string>
+    <string name="label_latency_short">Latency</string>
+    <string name="waiting_test">Pending</string>
+    <string name="waiting_test_ellipsis">Pending…</string>
+    <string name="btn_test">Test</string>
+    <string name="testing">Testing</string>
+    <string name="test_ok">OK</string>
+    <string name="test_failed">Failed</string>
+    <string name="dns_protection_title">DNS Security Protection</string>
+    <string name="dns_protection_desc">Primary: 1.1.1.1  Backup: 8.8.8.8</string>
+    <string name="bypass_lan_title">Bypass LAN</string>
+    <string name="bypass_lan_desc">Direct for private IPs; global proxy when off</string>
+    <string name="dns_direct_resolve">Local DNS</string>
+    <string name="dns_secure_resolve">Secure DNS</string>
+    <string name="dns_resolve_failed">Resolve failed</string>
+    <string name="dns_no_address">No address returned</string>
+    <string name="dns_no_ipv4">No IPv4 address returned</string>
+    <string name="process_port_ok">Process: OK  |  Port: OK</string>
+    <string name="process_ok_port_bad">Process: OK  |  Port: Error</string>
+    <string name="process_stopped_port_dash">Process: Stopped  |  Port: —</string>
+
+    <!-- Profile dialogs & toasts -->
+    <string name="default_profile_name">Profile</string>
+    <string name="toast_active_profile_empty">Active profile is empty. Tap Edit to configure.</string>
+    <string name="toast_config_saved">Configuration saved and applied</string>
+    <string name="toast_keep_one_profile">Keep at least one profile</string>
+    <string name="hint_profile_name">Profile name</string>
+    <string name="hint_server_address">Server address</string>
+    <string name="hint_auth_info">Authentication</string>
+    <string name="hint_tls_sni">TLS SNI (optional)</string>
+    <string name="label_allow_insecure_tls">Allow insecure TLS (skip cert verification)</string>
+    <string name="dialog_add_profile">Add Profile</string>
+    <string name="dialog_edit_profile">Edit Profile</string>
+    <string name="dialog_delete_profile">Delete Profile</string>
+    <string name="dialog_delete_profile_msg">Delete “%1$s”?</string>
+    <string name="btn_cancel">Cancel</string>
+    <string name="btn_save">Save</string>
+
+    <!-- App selector & split routing -->
+    <string name="app_selector_title">Per-App Proxy</string>
+    <string name="search_apps_hint">Search app name or package…</string>
+    <string name="app_mode_bypass_title">Bypass Selected Apps</string>
+    <string name="app_mode_bypass_desc">Selected apps bypass proxy; unselected apps use proxy</string>
+    <string name="app_mode_bypass_desc_detail">Selected apps connect directly; all unselected apps are proxied.</string>
+
+    <!-- DNS acceleration activity -->
+    <string name="action_back">Back</string>
+    <string name="dns_accel_list_title">DNS Cache List</string>
+    <string name="dns_accel_empty">No cached records yet</string>
+    <string name="dns_accel_hits">Hits: %1$s</string>
+
+    <!-- Bottom navigation -->
+    <string name="tab_service">Service</string>
+    <string name="tab_apps">Routing</string>
+    <string name="tab_settings">Config</string>
+
+    <!-- Notifications & Services -->
+    <string name="hy_notif_running_init">Hysteria running…</string>
+    <string name="hy_notif_config_write_failed">Failed to write config</string>
+    <string name="hy_notif_bin_missing">❌ Hysteria binary not found</string>
+    <string name="hy_notif_ss_missing">ss-local binary not found</string>
+    <string name="hy_notif_running_ok">✅ Running · SOCKS5 127.0.0.1:1088</string>
+    <string name="hy_notif_start_failed">❌ Start failed (code=%1$d), check config</string>
+    <string name="hy_channel_name">Hysteria Proxy Service</string>
+    <string name="hy_channel_desc">Hysteria SOCKS5 proxy status</string>
+    <string name="vpn_session_name">Network Proxy Service</string>
+    <string name="vpn_channel_name">Network Proxy Channel</string>
+    <string name="vpn_action_disconnect">Disconnect</string>
+
+    <!-- App update -->
+    <string name="update_section_title">App Update</string>
+    <string name="update_current_version">Current: v%1$s</string>
+    <string name="update_btn_check">Check</string>
+    <string name="update_checking">Checking…</string>
+    <string name="update_available_title">Update Available (v%1$s)</string>
+    <string name="update_available_fallback">A new version is available on GitHub Releases.</string>
+    <string name="update_btn_download">Download</string>
+    <string name="update_btn_later">Later</string>
+    <string name="update_up_to_date">You are up to date (v%1$s)</string>
+    <string name="update_check_failed">Update check failed: %1$s</string>
 </resources>
