@@ -251,6 +251,11 @@ class TcpSession(
                 if (out != null) {
                     for (data in writeChannel) {
                         out.write(data)
+                        // Drain any immediately queued chunks before flushing to cut syscall overhead
+                        while (true) {
+                            val next = writeChannel.tryReceive().getOrNull() ?: break
+                            out.write(next)
+                        }
                         out.flush()
                         lastActiveMs = System.currentTimeMillis()
                     }
@@ -266,7 +271,7 @@ class TcpSession(
 
     private fun startSocksReading() {
         readingJob = scope.launch(Dispatchers.IO) {
-            val buffer = ByteArray(16384)
+            val buffer = ByteArray(65536)
             try {
                 val input = socksInput
                 while (isActive && state != TcpState.CLOSED && input != null) {

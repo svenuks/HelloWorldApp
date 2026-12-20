@@ -25,6 +25,11 @@ object Socks5Client {
         try {
             val isLocal = socksHost == "127.0.0.1" || socksHost == "localhost"
             val connectTimeout = if (isLocal) 1500 else 4000
+            socket.tcpNoDelay = true
+            try {
+                socket.sendBufferSize = 128 * 1024
+                socket.receiveBufferSize = 128 * 1024
+            } catch (_: Exception) {}
             socket.connect(InetSocketAddress(socksHost, socksPort), connectTimeout)
             socket.soTimeout = timeoutMs
             

@@ -155,15 +155,6 @@ class HysteriaService : Service() {
                     )
                     hy = proc
                     hysteriaProcess = proc
-                    if (!useNativeSocks5) {
-                        ss = ProcessBuilder(ssBinaryPath, "-s", "127.0.0.1:18388", "-l", "1088")
-                            .directory(filesDir)
-                            .redirectErrorStream(true)
-                            .start()
-                        ssLocalProcess = ss
-                    } else {
-                        ssLocalProcess = null
-                    }
                     isRunning = true
 
                     val monitorStartAtMs = System.currentTimeMillis() + 1500L
@@ -235,32 +226,52 @@ class HysteriaService : Service() {
                     }
                     stderrThread.start()
 
-                    // 读 ss-local 输出（注：ss-local-minimal 仅打印启动与 Failed to listen on 错误，连接失败由 Hysteria 日志捕获）
-                    if (ss != null) {
-                        val ssProc = ss
-                        val ssLogThread = Thread {
-                            try {
-                                ssProc.inputStream.bufferedReader().use { r ->
-                                    r.forEachLine { line ->
-                                        Log.d("SsLocal", line)
-                                        if (!useNativeSocks5 && line.contains("Failed to listen on", ignoreCase = true)) {
-                                            triggerNativeFallback("ss-local failed to listen: $line")
+                    // Wait briefly for Hysteria to open 127.0.0.1:18388 before launching ss-local
+                    // to avoid startup race returning SOCKS5 status 5 (connection refused).
+                    var port18388Ready = useNativeSocks5
+                    if (!useNativeSocks5) {
+                        val deadlineMs = System.currentTimeMillis() + 1500L
+                        while (proc.isAlive && !fallbackTriggered.get() && System.currentTimeMillis() < deadlineMs) {
+                            if (isLocalPortListening(18388)) {
+                                port18388Ready = true
+                                break
+                            }
+                            delay(50)
+                        }
+                        if (proc.isAlive && !fallbackTriggered.get() && port18388Ready) {
+                            ss = ProcessBuilder(ssBinaryPath, "-s", "127.0.0.1:18388", "-l", "1088")
+                                .directory(filesDir)
+                                .redirectErrorStream(true)
+                                .start()
+                            ssLocalProcess = ss
+                            val ssProc = ss
+                            Thread {
+                                try {
+                                    ssProc.inputStream.bufferedReader().use { r ->
+                                        r.forEachLine { line ->
+                                            Log.d("SsLocal", line)
+                                            if (!useNativeSocks5 && line.contains("Failed to listen on", ignoreCase = true)) {
+                                                triggerNativeFallback("ss-local failed to listen: $line")
+                                            }
                                         }
                                     }
+                                } catch (e: Throwable) {
+                                    Log.d(TAG, "ss-local stream closed: ${e.message}")
                                 }
-                            } catch (e: Throwable) {
-                                Log.d(TAG, "ss-local stream closed: ${e.message}")
-                            }
+                            }.start()
                         }
-                        ssLogThread.start()
+                    } else {
+                        ssLocalProcess = null
                     }
 
-                    // 等待 1.5s 判断进程是否正常存活
-                    delay(1500)
+                    // 读 ss-local 输出（已完成）；等待进程稳定
+                    if (!useNativeSocks5 && !port18388Ready && proc.isAlive) {
+                        triggerNativeFallback("Local 127.0.0.1:18388 is not listening")
+                    } else {
+                        delay(if (useNativeSocks5) 1500 else 300)
+                    }
                     if (isProcessAlive()) {
-                        if (!useNativeSocks5 && !isLocalPortListening(18388)) {
-                            triggerNativeFallback("Local 127.0.0.1:18388 is not listening")
-                        } else if (!useNativeSocks5) {
+                        if (!useNativeSocks5) {
                             // 主动轻触本地 18388，触发 Hysteria 向服务端 dial 18388；若服务端无 ss，Hysteria 会打印 TCP forwarding error
                             try {
                                 java.net.Socket().use {
