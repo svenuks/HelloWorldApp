@@ -2,8 +2,6 @@
 
 An Android VPN proxy client powered by Hysteria 2, featuring a custom user-space TCP/DNS engine, per-app bypass routing, LAN bypass, multi-profile management, and EN/ZH/RU localization.
 
-[Simplified Chinese Documentation](README.zh-CN.md)
-
 ## Features
 
 - **Hysteria 2 Core + Automatic Fallback**
