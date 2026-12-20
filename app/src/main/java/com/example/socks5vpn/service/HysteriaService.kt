@@ -332,13 +332,8 @@ class HysteriaService : Service() {
         nativeSocks5: Boolean
     ): Boolean {
         return try {
-            val httpListen = config.httpListen.trim().let { raw ->
-                when {
-                    raw.isEmpty() -> "127.0.0.1:8118"
-                    raw.startsWith("0.0.0.0:") -> "127.0.0.1:" + raw.removePrefix("0.0.0.0:")
-                    else -> raw
-                }
-            }
+            // HTTP proxy (8118) intentionally listens on 0.0.0.0 for LAN sharing; SOCKS5/forward stay on 127.0.0.1.
+            val httpListen = config.httpListen.trim().ifEmpty { "0.0.0.0:8118" }
             val tlsJson = org.json.JSONObject().apply {
                 put("insecure", config.insecure)
                 if (config.sni.isNotBlank()) {

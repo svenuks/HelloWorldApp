@@ -219,7 +219,19 @@ class Socks5VpnService : VpnService() {
             startSessionCleanup()
             registerIdleAndScreenReceiver()
             serviceScope.launch {
-                delay(3000)
+                val deadline = System.currentTimeMillis() + 3000L
+                while (isRunning && System.currentTimeMillis() < deadline) {
+                    val ready = try {
+                        java.net.Socket().use {
+                            it.connect(java.net.InetSocketAddress("127.0.0.1", 1088), 150)
+                            true
+                        }
+                    } catch (_: Exception) {
+                        false
+                    }
+                    if (ready) break
+                    delay(100)
+                }
                 if (isRunning) {
                     DnsProcessor.preheatFromSavedStats(dnsHotStatsFile())
                 }

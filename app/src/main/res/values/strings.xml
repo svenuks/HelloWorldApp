@@ -4,8 +4,8 @@
 
     <!-- Main screen / Service tab -->
     <string name="tagline">-  Connect the World  ·  Feel the World  -</string>
-    <string name="tap_to_start">Tap to open the window to the world</string>
-    <string name="tap_to_stop">Tap to close the window to the world</string>
+    <string name="tap_to_start">Tap to connect</string>
+    <string name="tap_to_stop">Tap to disconnect</string>
     <string name="status_online">-  World Online  ·  Hello World  -</string>
     <string name="status_offline">-  World Offline  ·  Hello Myself  -</string>
     <string name="realtime_speed">Live Speed</string>
@@ -87,6 +87,8 @@
     <string name="app_mode_bypass_title">Bypass Selected Apps</string>
     <string name="app_mode_bypass_desc">Selected apps bypass proxy; unselected apps use proxy</string>
     <string name="app_mode_bypass_desc_detail">Selected apps connect directly; all unselected apps are proxied.</string>
+    <string name="routing_selected_only">Selected only</string>
+    <string name="toast_routing_applied">Routing rules applied</string>
 
     <!-- DNS acceleration activity -->
     <string name="action_back">Back</string>

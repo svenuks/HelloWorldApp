@@ -4,8 +4,8 @@
 
     <!-- Main screen / Service tab -->
     <string name="tagline">-  连接世界  ·  感受世界  -</string>
-    <string name="tap_to_start">点击开启世界之窗</string>
-    <string name="tap_to_stop">点击关闭世界之窗</string>
+    <string name="tap_to_start">点击连接</string>
+    <string name="tap_to_stop">点击断开</string>
     <string name="status_online">-  世界已上线  ·  Hello World  -</string>
     <string name="status_offline">-  世界已离线  ·  Hello Myself  -</string>
     <string name="realtime_speed">实时网速</string>
@@ -87,6 +87,8 @@
     <string name="app_mode_bypass_title">勾选绕过模式</string>
     <string name="app_mode_bypass_desc">勾选的应用直连绕过，未勾选走代理</string>
     <string name="app_mode_bypass_desc_detail">勾选的应用不经过代理，未勾选的应用全部转发。</string>
+    <string name="routing_selected_only">仅看已选</string>
+    <string name="toast_routing_applied">分流规则已应用</string>
 
     <!-- DNS acceleration activity -->
     <string name="action_back">返回</string>

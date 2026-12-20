@@ -100,10 +100,9 @@ class PrefsManager(private val context: Context) {
             prefs.getString(KEY_HYSTERIA_SOCKS5, "127.0.0.1:1088") ?: "127.0.0.1:1088",
             "127.0.0.1:1088"
         )
-        val http = normalizeLoopbackListen(
-            prefs.getString(KEY_HYSTERIA_HTTP, "127.0.0.1:8118") ?: "127.0.0.1:8118",
-            "127.0.0.1:8118"
-        )
+        val http = (prefs.getString(KEY_HYSTERIA_HTTP, "0.0.0.0:8118") ?: "0.0.0.0:8118")
+            .trim()
+            .ifEmpty { "0.0.0.0:8118" }
         return HysteriaConfig(
             server = active.server,
             auth = active.auth,

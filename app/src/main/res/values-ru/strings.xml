@@ -4,8 +4,8 @@
 
     <!-- Main screen / Service tab -->
     <string name="tagline">-  Связь с миром  ·  Ощути мир  -</string>
-    <string name="tap_to_start">Нажмите, чтобы открыть окно в мир</string>
-    <string name="tap_to_stop">Нажмите, чтобы закрыть окно в мир</string>
+    <string name="tap_to_start">Нажмите для\nподключения</string>
+    <string name="tap_to_stop">Нажмите для\nотключения</string>
     <string name="status_online">-  Мир онлайн  ·  Hello World  -</string>
     <string name="status_offline">-  Мир офлайн  ·  Hello Myself  -</string>
     <string name="realtime_speed">Скорость</string>
@@ -87,6 +87,8 @@
     <string name="app_mode_bypass_title">Обход выбранных</string>
     <string name="app_mode_bypass_desc">Выбранные — напрямую, остальные — через прокси</string>
     <string name="app_mode_bypass_desc_detail">Выбранные приложения идут напрямую; остальные — через прокси.</string>
+    <string name="routing_selected_only">Только выбранные</string>
+    <string name="toast_routing_applied">Правила маршрутизации применены</string>
 
     <!-- DNS acceleration activity -->
     <string name="action_back">Назад</string>

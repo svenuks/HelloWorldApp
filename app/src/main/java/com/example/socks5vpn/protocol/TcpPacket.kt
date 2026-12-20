@@ -94,11 +94,12 @@ class TcpPacket(val ipPacket: IpPacket) {
             windowSize: Int = 65535,
             payload: ByteArray? = null,
             payloadOffset: Int = 0,
-            payloadLength: Int = payload?.size ?: 0
+            payloadLength: Int = payload?.size ?: 0,
+            mss: Int? = null
         ): ByteArray {
             val payloadSize = payloadLength
             val ipHeaderLen = 20
-            val tcpHeaderLen = 20
+            val tcpHeaderLen = if (mss != null) 24 else 20
             val totalPacketLen = ipHeaderLen + tcpHeaderLen + payloadSize
             
             val packet = ByteArray(totalPacketLen)
@@ -147,8 +148,8 @@ class TcpPacket(val ipPacket: IpPacket) {
             // Acknowledgment Number (4 bytes)
             writeUint32(ackNumber, packet, tcpOffset + 8)
             
-            // Data Offset (5 = 20 bytes, no options)
-            packet[tcpOffset + 12] = 0x50.toByte()
+            // Data Offset (5 = 20 bytes, 6 = 24 bytes with 4-byte MSS option)
+            packet[tcpOffset + 12] = (if (mss != null) 0x60 else 0x50).toByte()
             
             // Flags
             packet[tcpOffset + 13] = (flags and 0xFF).toByte()
@@ -160,6 +161,13 @@ class TcpPacket(val ipPacket: IpPacket) {
             // Urgent Pointer & Checksum defaults to 0
             packet[tcpOffset + 18] = 0x00.toByte()
             packet[tcpOffset + 19] = 0x00.toByte()
+
+            if (mss != null) {
+                packet[tcpOffset + 20] = 0x02.toByte() // Kind: MSS
+                packet[tcpOffset + 21] = 0x04.toByte() // Length: 4
+                packet[tcpOffset + 22] = ((mss shr 8) and 0xFF).toByte()
+                packet[tcpOffset + 23] = (mss and 0xFF).toByte()
+            }
             
             // --- WRITE PAYLOAD ---
             if (payload != null && payloadSize > 0) {

@@ -88,6 +88,11 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
     }
 
+    override fun onDestroy() {
+        appAdapter.clear()
+        super.onDestroy()
+    }
+
     private fun initViews() {
         appAdapter = AppListAdapter { app ->
             if (app.isSelected) prefs.addApp(app.packageName) else prefs.removeApp(app.packageName)
@@ -99,13 +104,18 @@ class MainActivity : AppCompatActivity() {
             adapter = appAdapter
             setHasFixedSize(true)
         }
-        findViewById<EditText>(R.id.et_search).addTextChangedListener(object : TextWatcher {
+        val etSearch = findViewById<EditText>(R.id.et_search)
+        val btnClearSearch = findViewById<View>(R.id.btn_clear_search)
+        etSearch.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                appAdapter.filter(s?.toString().orEmpty())
+                val query = s?.toString().orEmpty()
+                btnClearSearch.visibility = if (query.isNotEmpty()) View.VISIBLE else View.GONE
+                appAdapter.filter(query)
             }
             override fun afterTextChanged(s: Editable?) = Unit
         })
+        btnClearSearch.setOnClickListener { etSearch.text.clear() }
         findViewById<TextView>(R.id.tv_app_version).text =
             getString(R.string.update_current_version, currentVersionName())
     }
@@ -116,6 +126,15 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.layout_tab_btn_settings).setOnClickListener { selectTab(TAB_SETTINGS) }
         powerButton.setOnClickListener { toggleVpn() }
         findViewById<Button>(R.id.btn_save_config).setOnClickListener { saveConfig() }
+        findViewById<Button>(R.id.btn_apply_routing).setOnClickListener {
+            findViewById<EditText>(R.id.et_search).text.clear()
+            applyConfigTransition()
+            updateOverview()
+            Toast.makeText(this, getString(R.string.toast_routing_applied), Toast.LENGTH_SHORT).show()
+        }
+        findViewById<CheckBox>(R.id.cb_selected_only).setOnCheckedChangeListener { _, checked ->
+            appAdapter.setSelectedOnly(checked)
+        }
         findViewById<Button>(R.id.btn_add_profile).setOnClickListener { showProfileDialog(null) }
         findViewById<Button>(R.id.btn_edit_profile).setOnClickListener { showProfileDialog(prefs.getActiveProfile()) }
         findViewById<Button>(R.id.btn_delete_profile).setOnClickListener { showDeleteProfileDialog() }
@@ -124,6 +143,9 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btn_check_update).setOnClickListener { checkForUpdates(manual = true) }
         findViewById<View>(R.id.row_dns_acceleration).setOnClickListener {
             startActivity(Intent(this, DnsAccelerationActivity::class.java))
+        }
+        findViewById<View>(R.id.row_bypass_list).setOnClickListener {
+            selectTab(TAB_APPS)
         }
     }
 
@@ -168,7 +190,7 @@ class MainActivity : AppCompatActivity() {
         }
         prefs.bypassLan = bypassSwitch.isChecked
         prefs.saveHysteriaConfig(
-            HysteriaConfig(active.server, active.auth, "127.0.0.1:1088", "127.0.0.1:8118")
+            HysteriaConfig(active.server, active.auth, "127.0.0.1:1088", "0.0.0.0:8118")
         )
         applyConfigTransition()
         updateOverview()
@@ -185,6 +207,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun toggleVpn() {
+        val turningOn = !Socks5VpnService.isServiceRunning
+        powerButton.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+        playPowerToggleEffect(turningOn)
         if (Socks5VpnService.isServiceRunning) {
             startService(Intent(this, Socks5VpnService::class.java).apply { action = Socks5VpnService.ACTION_STOP })
             powerButton.postDelayed(::updateVpnUi, 250)
@@ -192,6 +217,33 @@ class MainActivity : AppCompatActivity() {
         }
         val prepareIntent = VpnService.prepare(this)
         if (prepareIntent != null) startActivityForResult(prepareIntent, REQUEST_VPN_PERMISSION) else startVpnService()
+    }
+
+    private fun playPowerToggleEffect(turningOn: Boolean) {
+        // Gentle spring press feedback on the main dial
+        powerButton.animate().cancel()
+        powerButton.scaleX = 0.92f
+        powerButton.scaleY = 0.92f
+        powerButton.animate()
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(320L)
+            .setInterpolator(android.view.animation.OvershootInterpolator(1.3f))
+            .start()
+
+        // Concentric water-ripple wave effect behind the dial
+        findViewById<WaterRippleView>(R.id.view_water_ripple).let { water ->
+            if (turningOn) water.triggerOn() else water.triggerOff()
+        }
+
+        // Gentle fade on status and hint text
+        listOf(R.id.tv_power_state, R.id.tv_tap_hint, R.id.tv_status_text).forEach { id ->
+            findViewById<View>(id).apply {
+                animate().cancel()
+                alpha = 0.35f
+                animate().alpha(1f).setDuration(280L).start()
+            }
+        }
     }
 
     private fun startVpnService() {
@@ -236,8 +288,8 @@ class MainActivity : AppCompatActivity() {
             setTextColor(android.graphics.Color.WHITE)
         }
         findViewById<TextView>(R.id.tv_overview_apps).apply {
-            text = getString(R.string.item_count, prefs.selectedApps.size)
-            setTextColor(android.graphics.Color.WHITE)
+            text = getString(R.string.item_count_arrow, prefs.selectedApps.size)
+            setTextColor(COLOR_CYAN)
         }
     }
 
@@ -577,13 +629,21 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val selected = prefs.selectedApps
             val apps = withContext(Dispatchers.IO) {
-                packageManager.getInstalledApplications(0).asSequence()
+                val installed = packageManager.getInstalledApplications(0)
+                val installedPkgs = installed.mapTo(mutableSetOf()) { it.packageName }
+                // Prune ghost/uninstalled packages so Bypass List count stays accurate.
+                val ghosts = selected.filter { it !in installedPkgs }
+                ghosts.forEach { prefs.removeApp(it) }
+                val activeSelected = selected - ghosts.toSet()
+
+                installed.asSequence()
                     .filter { it.packageName != packageName }
-                    .filter { packageManager.getLaunchIntentForPackage(it.packageName) != null || it.packageName in selected }
-                    .map { AppInfo(it.packageName, packageManager.getApplicationLabel(it).toString(), null, it.packageName in selected) }
+                    .filter { packageManager.getLaunchIntentForPackage(it.packageName) != null || it.packageName in activeSelected }
+                    .map { AppInfo(it.packageName, packageManager.getApplicationLabel(it).toString(), null, it.packageName in activeSelected) }
                     .toList()
             }
             appAdapter.setApps(apps)
+            updateOverview()
         }
     }
 

@@ -3,7 +3,7 @@
   xmlns:android="http://schemas.android.com/apk/res/android">
     <FrameLayout android:id="@id/tab_container" android:layout_width="match_parent" android:layout_height="match_parent" android:layout_above="@id/card_bottom_nav">
         <ScrollView android:id="@id/layout_tab_service" android:visibility="visible" android:layout_width="match_parent" android:layout_height="match_parent" android:fillViewport="true">
-            <LinearLayout android:gravity="center_horizontal" android:orientation="vertical" android:padding="20.0dp" android:layout_width="match_parent" android:layout_height="wrap_content">
+            <LinearLayout android:gravity="center_horizontal" android:orientation="vertical" android:padding="20.0dp" android:clipChildren="false" android:clipToPadding="false" android:layout_width="match_parent" android:layout_height="wrap_content">
                 <RelativeLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12.0dp">
                     <LinearLayout android:gravity="center" android:orientation="vertical" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_centerInParent="true">
                         <LinearLayout android:gravity="center_vertical" android:orientation="horizontal" android:layout_width="wrap_content" android:layout_height="wrap_content">
@@ -13,12 +13,13 @@
                         <TextView android:textSize="13.0sp" android:textColor="#88ffffff" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8.0dp" android:text="@string/tagline" android:fontFamily="sans-serif-medium" android:letterSpacing="0.15" />
                     </LinearLayout>
                 </RelativeLayout>
-                <FrameLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="40.0dp">
+                <FrameLayout android:layout_width="match_parent" android:layout_height="180.0dp" android:layout_marginTop="40.0dp" android:clipChildren="false" android:clipToPadding="false">
                     <View android:layout_gravity="center" android:id="@id/view_power_glow_wave" android:background="@drawable/circle_glow_off" android:visibility="invisible" android:layout_width="180.0dp" android:layout_height="180.0dp" />
+                    <com.example.socks5vpn.ui.WaterRippleView android:layout_gravity="center" android:id="@+id/view_water_ripple" android:visibility="invisible" android:layout_width="280.0dp" android:layout_height="280.0dp" />
                     <FrameLayout android:layout_gravity="center" android:id="@id/btn_power_dial" android:background="@drawable/circle_glow_off" android:focusable="true" android:clickable="true" android:layout_width="180.0dp" android:layout_height="180.0dp">
-                        <LinearLayout android:gravity="center" android:layout_gravity="center" android:orientation="vertical" android:layout_width="wrap_content" android:layout_height="wrap_content">
+                        <LinearLayout android:gravity="center" android:layout_gravity="center" android:orientation="vertical" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingHorizontal="20.0dp">
                             <TextView android:textSize="36.0sp" android:textStyle="bold" android:textColor="#88ffffff" android:id="@id/tv_power_state" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="OFF" />
-                            <TextView android:textSize="11.0sp" android:textColor="#88ffffff" android:id="@id/tv_tap_hint" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2.0dp" android:text="@string/tap_to_start" />
+                            <TextView android:textSize="11.0sp" android:textColor="#88ffffff" android:gravity="center" android:id="@id/tv_tap_hint" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4.0dp" android:maxLines="2" android:ellipsize="end" android:text="@string/tap_to_start" />
                         </LinearLayout>
                     </FrameLayout>
                 </FrameLayout>
@@ -70,10 +71,10 @@
                         <View android:layout_gravity="center_vertical" android:background="#22ffffff" android:layout_width="0.0dp" android:layout_height="1.0dp" android:layout_weight="1.0" android:layout_marginStart="8.0dp" android:layout_marginEnd="8.0dp" />
                         <TextView android:textSize="12.0sp" android:textStyle="bold" android:textColor="#ffffff" android:id="@id/tv_overview_mode" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/bypass_mode" />
                     </LinearLayout>
-                    <LinearLayout android:orientation="horizontal" android:layout_width="match_parent" android:layout_height="wrap_content">
+                    <LinearLayout android:id="@+id/row_bypass_list" android:orientation="horizontal" android:gravity="center_vertical" android:clickable="true" android:focusable="true" android:foreground="?android:attr/selectableItemBackground" android:layout_width="match_parent" android:layout_height="32.0dp">
                         <TextView android:textSize="12.0sp" android:textColor="#88ffffff" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/bypass_list" />
                         <View android:layout_gravity="center_vertical" android:background="#22ffffff" android:layout_width="0.0dp" android:layout_height="1.0dp" android:layout_weight="1.0" android:layout_marginStart="8.0dp" android:layout_marginEnd="8.0dp" />
-                        <TextView android:textSize="12.0sp" android:textStyle="bold" android:textColor="#ffffff" android:id="@id/tv_overview_apps" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0" />
+                        <TextView android:textSize="12.0sp" android:textStyle="bold" android:textColor="#00e5ff" android:id="@id/tv_overview_apps" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0  ›" />
                     </LinearLayout>
                 </LinearLayout>
             </LinearLayout>
@@ -172,17 +173,28 @@
                 </LinearLayout>
             </ScrollView>
         </RelativeLayout>
-        <LinearLayout android:orientation="vertical" android:id="@id/layout_tab_apps" android:padding="16.0dp" android:visibility="gone" android:layout_width="match_parent" android:layout_height="match_parent">
-            <LinearLayout android:gravity="center_vertical" android:orientation="horizontal" android:background="@drawable/card_glass" android:padding="12.0dp" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6.0dp">
-                <LinearLayout android:orientation="vertical" android:layout_width="0.0dp" android:layout_height="wrap_content" android:layout_weight="1.0">
-                    <TextView android:textSize="14.0sp" android:textStyle="bold" android:textColor="#00e5ff" android:id="@id/tv_mode_title" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/app_mode_bypass_title" />
-                    <TextView android:textSize="10.0sp" android:textColor="#88ffffff" android:id="@id/tv_mode_desc" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2.0dp" android:text="@string/app_mode_bypass_desc" />
+        <LinearLayout android:orientation="vertical" android:id="@id/layout_tab_apps" android:visibility="gone" android:layout_width="match_parent" android:layout_height="match_parent">
+            <LinearLayout android:orientation="vertical" android:paddingLeft="16.0dp" android:paddingTop="16.0dp" android:paddingRight="16.0dp" android:layout_width="match_parent" android:layout_height="0.0dp" android:layout_weight="1.0">
+                <LinearLayout android:gravity="center_vertical" android:orientation="horizontal" android:background="@drawable/card_glass" android:padding="12.0dp" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6.0dp">
+                    <LinearLayout android:orientation="vertical" android:layout_width="match_parent" android:layout_height="wrap_content">
+                        <TextView android:textSize="14.0sp" android:textStyle="bold" android:textColor="#00e5ff" android:id="@id/tv_mode_title" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/app_mode_bypass_title" />
+                        <TextView android:textSize="10.0sp" android:textColor="#88ffffff" android:id="@id/tv_mode_desc" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2.0dp" android:text="@string/app_mode_bypass_desc" />
+                    </LinearLayout>
                 </LinearLayout>
+                <LinearLayout android:gravity="center_vertical" android:orientation="horizontal" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10.0dp">
+                    <FrameLayout android:layout_width="0.0dp" android:layout_height="44.0dp" android:layout_weight="1.0">
+                        <EditText android:textSize="13.0sp" android:textColor="#ffffff" android:textColorHint="#88ffffff" android:id="@id/et_search" android:background="@drawable/card_glass" android:layout_width="match_parent" android:layout_height="match_parent" android:hint="@string/search_apps_hint" android:maxLines="1" android:inputType="text" android:paddingStart="16.0dp" android:paddingEnd="38.0dp" />
+                        <ImageButton android:id="@+id/btn_clear_search" android:layout_width="34.0dp" android:layout_height="34.0dp" android:layout_gravity="end|center_vertical" android:layout_marginEnd="6.0dp" android:background="?android:attr/selectableItemBackgroundBorderless" android:src="@android:drawable/ic_menu_close_clear_cancel" android:contentDescription="@string/btn_cancel" android:visibility="gone" android:alpha="0.85" />
+                    </FrameLayout>
+                    <CheckBox android:id="@+id/cb_selected_only" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8.0dp" android:text="@string/routing_selected_only" android:textColor="#ddebff" android:textSize="11.0sp" android:buttonTint="#00e5ff" />
+                </LinearLayout>
+                <FrameLayout android:layout_width="match_parent" android:layout_height="0.0dp" android:layout_marginTop="10.0dp" android:layout_weight="1.0">
+                    <androidx.recyclerview.widget.RecyclerView android:id="@id/rv_apps" android:padding="2.0dp" android:layout_width="match_parent" android:layout_height="match_parent" />
+                </FrameLayout>
             </LinearLayout>
-            <EditText android:textSize="13.0sp" android:textColor="#ffffff" android:textColorHint="#88ffffff" android:id="@id/et_search" android:background="@drawable/card_glass" android:layout_width="match_parent" android:layout_height="44.0dp" android:layout_marginTop="10.0dp" android:hint="@string/search_apps_hint" android:maxLines="1" android:inputType="text" android:paddingHorizontal="16.0dp" />
-            <FrameLayout android:layout_width="match_parent" android:layout_height="0.0dp" android:layout_marginTop="10.0dp" android:layout_weight="1.0">
-                <androidx.recyclerview.widget.RecyclerView android:id="@id/rv_apps" android:padding="2.0dp" android:layout_width="match_parent" android:layout_height="match_parent" />
-            </FrameLayout>
+            <LinearLayout android:orientation="vertical" android:background="#b8181636" android:paddingLeft="18.0dp" android:paddingTop="8.0dp" android:paddingRight="18.0dp" android:paddingBottom="8.0dp" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="24.0dp">
+                <Button android:textSize="14.0sp" android:textStyle="bold" android:textColor="#ffffff" android:id="@+id/btn_apply_routing" android:background="@drawable/btn_gradient" android:layout_width="match_parent" android:layout_height="44.0dp" android:text="@string/save_and_apply" android:textAllCaps="false" android:backgroundTint="@null" />
+            </LinearLayout>
         </LinearLayout>
     </FrameLayout>
     <LinearLayout android:gravity="center_vertical" android:orientation="horizontal" android:id="@id/card_bottom_nav" android:background="@drawable/card_glass" android:layout_width="match_parent" android:layout_height="60.0dp" android:layout_marginLeft="16.0dp" android:layout_marginRight="16.0dp" android:layout_marginBottom="12.0dp" android:layout_alignParentBottom="true" android:elevation="6.0dp">

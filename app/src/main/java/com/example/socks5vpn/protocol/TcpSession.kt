@@ -86,7 +86,8 @@ class TcpSession(
                         dstPort = clientPort,
                         seqNumber = serverSeq,
                         ackNumber = serverAck,
-                        flags = TcpPacket.FLAG_SYN or TcpPacket.FLAG_ACK
+                        flags = TcpPacket.FLAG_SYN or TcpPacket.FLAG_ACK,
+                        mss = 1360
                     )
                     tunWriter(synAckPacket)
                     serverSeq++ // SYN consumes 1 sequence number

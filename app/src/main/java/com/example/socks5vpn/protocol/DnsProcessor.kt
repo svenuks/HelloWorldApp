@@ -2,10 +2,17 @@ package com.example.socks5vpn.protocol
 
 import android.util.Log
 import android.util.AtomicFile
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import java.util.ArrayDeque
+import java.util.concurrent.atomic.AtomicInteger
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
@@ -20,6 +27,9 @@ object DnsProcessor {
     private const val SAVED_HOT_ENTRY_LIMIT = 256
     private const val ACTIVE_HOT_ENTRY_LIMIT = 128
     private const val KEEPALIVE_INTERVAL_MS = 120_000L
+    private const val PRE_REFRESH_WINDOW_MS = 30_000L
+    private const val PREHEAT_CONCURRENCY = 8
+    private const val MAX_POOL_PER_SERVER = 8
     private const val HOT_STATS_SAVE_INTERVAL_MS = 60L * 60L * 1000L
     private const val CACHE_EVICT_PERCENT = 20
 
@@ -40,6 +50,8 @@ object DnsProcessor {
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val dnsCache = ConcurrentHashMap<String, CacheEntry>()
+    private val inFlightQueries = ConcurrentHashMap<String, java.util.concurrent.ConcurrentLinkedQueue<(ByteArray) -> Unit>>()
+    private val dnsSocketPools = ConcurrentHashMap<String, ArrayDeque<Socket>>()
     private val keepAliveRunning = AtomicBoolean(false)
     private val hotStatsSaveRunning = AtomicBoolean(false)
     private val hotStatsLock = Any()
@@ -224,6 +236,7 @@ object DnsProcessor {
         if (!keepAliveRunning.compareAndSet(false, true)) return
 
         scope.launch {
+            val startedAt = System.currentTimeMillis()
             try {
                 val hotStats = file.readLines()
                     .asSequence()
@@ -235,19 +248,27 @@ object DnsProcessor {
                     .take(ACTIVE_HOT_ENTRY_LIMIT)
                     .toList()
 
-                for (stat in hotStats) {
-                    val cacheKey = cacheKey(stat.domain, stat.qType)
-                    val now = System.currentTimeMillis()
-                    val cached = dnsCache[cacheKey]
-                    if (cached != null && now < cached.expireAtMs) continue
-
-                    val queryPayload = buildDnsQuery(stat.domain, stat.qType)
-                    val response = queryOneDnsServer("1.1.1.1", queryPayload)
-                        ?: queryOneDnsServer("8.8.8.8", queryPayload)
-                        ?: continue
-
-                    cacheDnsResponse(cacheKey, queryPayload, response, 0L)
+                val toWarm = hotStats.filter { stat ->
+                    val cached = dnsCache[cacheKey(stat.domain, stat.qType)]
+                    cached == null || System.currentTimeMillis() + PRE_REFRESH_WINDOW_MS >= cached.expireAtMs
                 }
+
+                val semaphore = Semaphore(PREHEAT_CONCURRENCY)
+                val succeeded = AtomicInteger(0)
+                toWarm.map { stat ->
+                    async {
+                        semaphore.withPermit {
+                            val key = cacheKey(stat.domain, stat.qType)
+                            val queryPayload = buildDnsQuery(stat.domain, stat.qType)
+                            val response = queryDnsRace(queryPayload) ?: return@withPermit
+                            cacheDnsResponse(key, queryPayload, response, 0L)
+                            succeeded.incrementAndGet()
+                        }
+                    }
+                }.awaitAll()
+
+                val elapsedMs = System.currentTimeMillis() - startedAt
+                Log.i(TAG, "DNS preheat done: ${succeeded.get()}/${toWarm.size} in ${elapsedMs}ms")
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to preheat DNS hot stats: ${e.message}")
             } finally {
@@ -265,14 +286,60 @@ object DnsProcessor {
         cacheKey: String,
         tunWriter: (ByteArray) -> Unit
     ) {
-        scope.launch {
-            val response = queryOneDnsServer("1.1.1.1", dnsPayload)
-                ?: queryOneDnsServer("8.8.8.8", dnsPayload)
-                ?: return@launch
-
-            cacheDnsResponse(cacheKey, dnsPayload, response, 1L)
-            sendDnsUdpResponse(srcIp, srcPort, dstIp, dstPort, response, tunWriter)
+        val clientTxId = ((dnsPayload[0].toInt() and 0xFF) shl 8) or (dnsPayload[1].toInt() and 0xFF)
+        val callback: (ByteArray) -> Unit = { rawResp ->
+            val resp = rawResp.copyOf()
+            resp[0] = (clientTxId shr 8).toByte()
+            resp[1] = (clientTxId and 0xFF).toByte()
+            sendDnsUdpResponse(srcIp, srcPort, dstIp, dstPort, resp, tunWriter)
         }
+
+        // Single-flight: merge concurrent lookups for the same cacheKey into one upstream race.
+        var isLeader = false
+        inFlightQueries.compute(cacheKey) { _, existing ->
+            if (existing == null) {
+                isLeader = true
+                java.util.concurrent.ConcurrentLinkedQueue<(ByteArray) -> Unit>().apply { add(callback) }
+            } else {
+                existing.add(callback)
+                existing
+            }
+        }
+        if (!isLeader) return
+
+        scope.launch {
+            val response = try {
+                queryDnsRace(dnsPayload)
+            } finally {
+                // Keep reference removed only after retrieving all waiters below
+            }
+            val waiters = inFlightQueries.remove(cacheKey).orEmpty()
+            if (response != null) {
+                cacheDnsResponse(cacheKey, dnsPayload, response, 1L)
+                for (waiter in waiters) {
+                    waiter(response)
+                }
+            }
+        }
+    }
+
+    private suspend fun queryDnsRace(dnsPayload: ByteArray): ByteArray? {
+        val servers = listOf("1.1.1.1", "8.8.8.8")
+        val winner = CompletableDeferred<ByteArray?>()
+        val remaining = AtomicInteger(servers.size)
+        val jobs = servers.map { server ->
+            scope.launch {
+                val res = queryOneDnsServer(server, dnsPayload)
+                if (res != null) {
+                    winner.complete(res)
+                } else if (remaining.decrementAndGet() == 0) {
+                    winner.complete(null)
+                }
+            }
+        }
+        val result = winner.await()
+        jobs.forEach { it.cancel() }
+        return result
     }
 
 
@@ -323,34 +390,36 @@ object DnsProcessor {
 
         scope.launch {
             try {
-                val expiredHotEntries = dnsCache.entries
+                val expiringHotEntries = dnsCache.entries
                     .sortedWith(
                         compareByDescending<Map.Entry<String, CacheEntry>> { it.value.hitCount }
                             .thenByDescending { it.value.lastAccessMs }
                     )
                     .take(ACTIVE_HOT_ENTRY_LIMIT)
-                    .filter { now >= it.value.expireAtMs }
+                    .filter { now + PRE_REFRESH_WINDOW_MS >= it.value.expireAtMs }
 
-                for ((key, entry) in expiredHotEntries) {
-                    val response = queryOneDnsServer("1.1.1.1", entry.queryPayload)
-                        ?: queryOneDnsServer("8.8.8.8", entry.queryPayload)
-                        ?: continue
-
-                    val metadata = parseCacheMetadata(response) ?: continue
-                    val refreshedAt = System.currentTimeMillis()
-                    dnsCache.computeIfPresent(key) { _, current ->
-                        if (current.expireAtMs > refreshedAt) {
-                            current
-                        } else {
-                            current.copy(
-                                responsePayload = response.copyOf(),
-                                cachedAtMs = refreshedAt,
-                                expireAtMs = expirationTime(refreshedAt, metadata.lifetimeSeconds),
-                                ttlOffsets = metadata.ttlOffsets
-                            )
+                val semaphore = Semaphore(PREHEAT_CONCURRENCY)
+                expiringHotEntries.map { (key, entry) ->
+                    async {
+                        semaphore.withPermit {
+                            val response = queryDnsRace(entry.queryPayload) ?: return@withPermit
+                            val metadata = parseCacheMetadata(response) ?: return@withPermit
+                            val refreshedAt = System.currentTimeMillis()
+                            dnsCache.computeIfPresent(key) { _, current ->
+                                if (current.expireAtMs > refreshedAt + PRE_REFRESH_WINDOW_MS) {
+                                    current
+                                } else {
+                                    current.copy(
+                                        responsePayload = response.copyOf(),
+                                        cachedAtMs = refreshedAt,
+                                        expireAtMs = expirationTime(refreshedAt, metadata.lifetimeSeconds),
+                                        ttlOffsets = metadata.ttlOffsets
+                                    )
+                                }
+                            }
                         }
                     }
-                }
+                }.awaitAll()
             } finally {
                 keepAliveRunning.set(false)
             }
@@ -549,17 +618,68 @@ object DnsProcessor {
         query[offset] = 0x01
         return query
     }
+    private fun borrowDnsSocket(dnsServer: String): Socket? {
+        val pool = dnsSocketPools[dnsServer] ?: return null
+        synchronized(pool) {
+            while (pool.isNotEmpty()) {
+                val s = pool.removeFirst()
+                if (!s.isClosed && s.isConnected) return s
+                try { s.close() } catch (_: Exception) {}
+            }
+        }
+        return null
+    }
+
+    private fun returnDnsSocket(dnsServer: String, socket: Socket) {
+        if (socket.isClosed || !socket.isConnected) {
+            try { socket.close() } catch (_: Exception) {}
+            return
+        }
+        val pool = dnsSocketPools.computeIfAbsent(dnsServer) { ArrayDeque() }
+        synchronized(pool) {
+            if (pool.size < MAX_POOL_PER_SERVER) {
+                pool.addLast(socket)
+            } else {
+                try { socket.close() } catch (_: Exception) {}
+            }
+        }
+    }
+
     private fun queryOneDnsServer(dnsServer: String, dnsPayload: ByteArray): ByteArray? {
-        var socket: Socket? = null
-        return try {
-            socket = Socks5Client.establishTunnel(
+        // Reuse a pooled DNS-over-TCP socket first; fall back to a fresh tunnel once if stale.
+        val pooled = borrowDnsSocket(dnsServer)
+        if (pooled != null) {
+            val res = sendDnsQueryOnSocket(pooled, dnsPayload)
+            if (res != null) {
+                returnDnsSocket(dnsServer, pooled)
+                return res
+            }
+            try { pooled.close() } catch (_: Exception) {}
+        }
+
+        val fresh = try {
+            Socks5Client.establishTunnel(
                 socksHost = "127.0.0.1",
                 socksPort = 1088,
                 targetHost = dnsServer,
                 targetPort = 53,
-                timeoutMs = 4000
+                timeoutMs = 3000
             )
+        } catch (_: Exception) {
+            return null
+        }
 
+        val res = sendDnsQueryOnSocket(fresh, dnsPayload)
+        if (res != null) {
+            returnDnsSocket(dnsServer, fresh)
+        } else {
+            try { fresh.close() } catch (_: Exception) {}
+        }
+        return res
+    }
+
+    private fun sendDnsQueryOnSocket(socket: Socket, dnsPayload: ByteArray): ByteArray? {
+        return try {
             val out = socket.getOutputStream()
             val inp = socket.getInputStream()
             val request = ByteArray(2 + dnsPayload.size)
@@ -570,7 +690,7 @@ object DnsProcessor {
             out.write(request)
             out.flush()
 
-            socket.soTimeout = 4000
+            socket.soTimeout = 3000
             val lenBuf = ByteArray(2)
             if (readFully(inp, lenBuf) != 2) return null
             val respLen = ((lenBuf[0].toInt() and 0xFF) shl 8) or (lenBuf[1].toInt() and 0xFF)
@@ -579,10 +699,8 @@ object DnsProcessor {
             val respBuf = ByteArray(respLen)
             if (readFully(inp, respBuf) != respLen) return null
             respBuf
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             null
-        } finally {
-            try { socket?.close() } catch (e: Exception) {}
         }
     }
 
